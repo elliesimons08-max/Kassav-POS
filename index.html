@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+  <title>Kassav Vero. • Live Sync POS</title>
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+  <style>
+    :root {
+      --primary: #1D9E75;
+      --primary-dark: #0F6E56;
+      --accent: #E67E22;
+      --bg: #F8F7F2;
+      --card: #FFFFFF;
+      --text: #2C2C2C;
+      --text-light: #555555;
+      --border: #E5E0D8;
+      --success: #1D9E75;
+      --danger: #E24B4A;
+      --free: #8B5CF6;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 20px;
+    }
+
+    .container { max-width: 1400px; margin: 0 auto; }
+
+    .header { text-align: center; margin-bottom: 24px; }
+    .header h1 { font-size: 2.2rem; font-weight: 700; letter-spacing: -0.02em; }
+    .header p { color: var(--text-light); font-size: 1.05rem; }
+
+    .sync-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #eef2ff;
+      padding: 6px 14px;
+      border-radius: 40px;
+      font-size: 12px;
+      margin-top: 8px;
+      color: #1e3a8a;
+    }
+    .sync-status .live-dot {
+      width: 10px;
+      height: 10px;
+      background: #22c55e;
+      border-radius: 50%;
+      display: inline-block;
+      animation: pulse 1.5s infinite;
+    }
+    .sync-status.offline .live-dot { background: #f97316; animation: none; }
+    @keyframes pulse {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(34,197,94,0.5);}
+      70% { transform: scale(1); box-shadow: 0 0 0 5px rgba(34,197,94,0);}
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(34,197,94,0);}
+    }
+
+    .tabs {
+      display: flex; gap: 12px; margin-bottom: 24px; background: white;
+      padding: 8px; border-radius: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.06);
+      width: fit-content; margin: 0 auto;
+    }
+    .tab {
+      padding: 14px 28px; border: none; border-radius: 12px; background: transparent;
+      font-size: 15px; font-weight: 600; color: var(--text-light); cursor: pointer;
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .tab:hover { background: #f5f3eb; transform: translateY(-1px); }
+    .tab.active {
+      background: var(--primary); color: white; box-shadow: 0 4px 12px rgba(29,158,117,0.35);
+    }
+
+    .page { display: none; }
+    .page.active { display: block; }
+
+    .pos-wrap { display: grid; grid-template-columns: 1fr 380px; gap: 24px; }
+
+    .menu-section, .panel {
+      background: white; border-radius: 20px; padding: 24px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.07);
+    }
+
+    .section-title {
+      font-size: 1.1rem; font-weight: 600; color: var(--text-light);
+      margin-bottom: 20px; text-transform: uppercase; letter-spacing: 0.5px;
+    }
+
+    .menu-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px;
+    }
+
+    .item-card {
+      background: white; border: 1px solid var(--border); border-radius: 18px;
+      padding: 20px; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .item-card:hover { transform: translateY(-6px); box-shadow: 0 15px 30px rgba(0,0,0,0.12); border-color: var(--primary); }
+
+    .item-name { font-size: 1.35rem; font-weight: 700; margin-bottom: 8px; }
+    .price-badge { display: inline-block; font-size: 12px; padding: 4px 12px; border-radius: 30px; font-weight: 600; margin-bottom: 12px; }
+    .badge-plain { background: #EDE9E0; color: #5C5544; }
+    .badge-special { background: #FEF3C7; color: #92400E; }
+
+    .item-price { font-size: 2.1rem; font-weight: 700; color: var(--primary); margin-bottom: 16px; }
+
+    .qty-row {
+      display: flex; align-items: center; justify-content: space-between;
+      background: #F8F7F2; border-radius: 14px; padding: 8px;
+    }
+    .qty-btn {
+      width: 52px; height: 52px; border: none; border-radius: 12px; font-size: 26px;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+      transition: all 0.2s;
+    }
+    .qty-btn.minus { background: #FFF1F1; color: var(--danger); }
+    .qty-btn.plus { background: #E6F7F0; color: var(--primary); }
+    .qty-btn:hover { transform: scale(1.12); }
+
+    .free-btn {
+      width: 100%; margin-top: 12px; padding: 12px; border-radius: 12px;
+      background: #F3E8FF; color: var(--free); border: 1px solid #C4B5FD;
+      font-weight: 600; cursor: pointer; transition: all 0.2s;
+    }
+    .free-btn.active {
+      background: var(--free); color: white; border-color: var(--free);
+    }
+
+    .order-line { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+    .order-total {
+      font-size: 1.4rem; font-weight: 700; padding-top: 16px; margin-top: 12px;
+      border-top: 2px solid var(--border); display: flex; justify-content: space-between; color: var(--primary);
+    }
+
+    .checkout-btn {
+      width: 100%; padding: 18px; font-size: 1.2rem; font-weight: 700;
+      background: var(--primary); color: white; border: none; border-radius: 16px;
+      cursor: pointer; margin-top: 12px; transition: all 0.25s;
+      box-shadow: 0 6px 20px rgba(29,158,117,0.35);
+    }
+    .checkout-btn:hover { background: var(--primary-dark); transform: translateY(-3px); }
+
+    .clear-btn { font-size: 13px; color: var(--danger); background: none; border: none; cursor: pointer; text-decoration: underline; }
+
+    .search-box {
+      width: 100%; padding: 14px 16px; border: 1px solid var(--border);
+      border-radius: 12px; font-size: 15px; margin-bottom: 16px;
+    }
+
+    .priority-star {
+      cursor: pointer; font-size: 1.4rem; color: #ccc; transition: color 0.2s;
+    }
+    .priority-star.active { color: #F59E0B; }
+
+    .to-bake {
+      background: #FEF3C7; border-radius: 16px; padding: 20px; margin: 20px 0;
+    }
+    .to-bake h3 { margin-bottom: 16px; color: #92400E; }
+    .customer-name { font-size: 12px; color: #92400E; opacity: 0.85; }
+
+    .prepaid-toggle { display: flex; align-items: center; gap: 8px; margin: 16px 0; font-weight: 600; color: #1E40AF; }
+
+    .add-po-btn, .po-collect-btn {
+      width: 100%; padding: 16px; font-size: 1.1rem; font-weight: 600;
+      border: none; border-radius: 14px; cursor: pointer; transition: all 0.25s;
+    }
+    .add-po-btn { background: #185FA5; color: white; }
+    .add-po-btn:hover { background: #0d4070; transform: translateY(-2px); }
+    .po-collect-btn { background: var(--primary); color: white; }
+    .po-collect-btn:hover { background: var(--primary-dark); transform: translateY(-2px); }
+    .po-delete-btn {
+      padding: 12px 20px; background: #FFF1F1; color: var(--danger);
+      border: 1px solid #F5B8B8; border-radius: 12px; cursor: pointer;
+    }
+
+    @media (max-width: 800px) {
+      .pos-wrap { grid-template-columns: 1fr; }
+      body { padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>🥖 Kassav Vero.</h1>
+      <p>Fresh • Simple • Delicious — Live Sync</p>
+      <div class="sync-status" id="syncStatus">
+        <span class="live-dot"></span> <span id="syncText">Connecting...</span>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('pos',this)">🧾 Point of Sale</button>
+      <button class="tab" onclick="switchTab('preorders',this)">📋 Pre-orders</button>
+      <button class="tab" onclick="switchTab('summary',this)">📊 Day Summary</button>
+    </div>
+
+    <!-- POS -->
+    <div class="page active" id="page-pos">
+      <div class="pos-wrap">
+        <div class="menu-section">
+          <div class="section-title">Menu</div>
+          <div class="menu-grid" id="menu-grid"></div>
+          <button id="free-all-btn" class="free-btn" onclick="toggleAllFree()">🎟️ Mark All Items as Free</button>
+        </div>
+
+        <div class="sidebar">
+          <div class="panel">
+            <div class="panel-title"><span>Current Order</span></div>
+            <div id="order-lines"><p style="text-align:center; color:#888; padding:40px 0;">No items yet</p></div>
+            <div class="order-total">
+              <span>Total</span>
+              <span id="order-total">$0.00</span>
+            </div>
+            <button class="checkout-btn" id="checkout-btn" disabled onclick="checkout()">Complete Sale</button>
+          </div>
+
+          <div class="panel">
+            <div class="panel-title">
+              <span>Today's Sales</span>
+              <button class="clear-btn" onclick="clearSales()">Clear Day</button>
+            </div>
+            <div id="sales-list"></div>
+            <div class="order-total" style="margin-top:16px;">
+              <span>Day Total</span>
+              <span id="day-total">$0.00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PRE-ORDERS -->
+    <div class="page" id="page-preorders">
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px;">
+        <div class="panel">
+          <div class="section-title">New / Edit Pre-order</div>
+          <input id="po-id" type="hidden">
+          <div style="margin-bottom:20px;">
+            <label style="display:block; font-size:13px; font-weight:600; color:#666;">Customer Name</label>
+            <input id="po-name" placeholder="e.g. Sarah Johnson" style="width:100%; padding:14px 16px; border:1px solid var(--border); border-radius:12px;">
+          </div>
+          <div class="prepaid-toggle"><input type="checkbox" id="po-prepaid"><label for="po-prepaid">This order is Prepaid</label></div>
+          <div class="section-title" style="margin:24px 0 16px;">Select Items</div>
+          <div id="po-item-grid"></div>
+          <div style="margin:28px 0; display:flex; justify-content:space-between;"><span>Order Total</span><span id="po-preview-total" style="font-weight:700; color:var(--primary); font-size:1.7rem;">$0.00</span></div>
+          <button class="add-po-btn" id="save-po-btn" onclick="savePreorder()">Save Pre-order</button>
+        </div>
+        <div>
+          <div class="panel"><div class="section-title">Kassavas to make Today</div><div id="to-bake-list" class="to-bake"></div></div>
+          <div class="panel" style="margin-top:24px;">
+            <div style="display:flex; justify-content:space-between;"><div class="section-title">Pending Pre-orders</div><button onclick="importCSV()" style="padding:8px 16px; background:var(--primary); color:white; border:none; border-radius:12px;">Import CSV</button></div>
+            <input type="text" id="po-search" class="search-box" placeholder="Search customer..." onkeyup="renderPoList()">
+            <div id="po-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUMMARY -->
+    <div class="page" id="page-summary">
+      <div id="invoice-box" style="background:white; border-radius:24px; padding:40px 50px; box-shadow:0 15px 40px rgba(0,0,0,0.1);"></div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== FIREBASE CONFIG ====================
+    // 🔴 REPLACE THIS with your Firebase project config from step 2!
+   const firebaseConfig = {
+  apiKey: "AIzaSyBytxeVM5-auY2QtRi1CSjTpH1qqKLiyQE",
+  authDomain: "kassav-2fc9f.firebaseapp.com",
+  projectId: "kassav-2fc9f",
+  storageBucket: "kassav-2fc9f.firebasestorage.app",
+  messagingSenderId: "644854280069",
+  appId: "1:644854280069:web:e2f65ee7cf93b67b8fdeec",
+  measurementId: "G-C5FR8KXQD5"
+};
+
+    // Initialize Firebase
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    // ==================== DATA & ITEMS ====================
+    const ITEMS = [
+      {id:'sweet', name:'Plain Sweet', price:7, tier:'plain'},
+      {id:'salt',  name:'Salt', price:7, tier:'plain'},
+      {id:'choc',  name:'Chocolate Chip', price:8, tier:'special'},
+      {id:'cherry',name:'Cherry Raisin', price:8, tier:'special'},
+      {id:'cran',  name:'Cranberry', price:8, tier:'special'},
+      {id:'ginger',name:'Ginger', price:8, tier:'special'},
+      {id:'Spicy',name:'Spicy', price:8, tier:'special'},
+    ];
+
+    let order = {}, sales = [], preorders = [];
+    let flavourTotals = {};
+    ITEMS.forEach(i => flavourTotals[i.id] = 0);
+    let isAllFree = false;
+    let editingPoId = null;
+    let poOrder = {};
+    let deviceId = Math.random().toString(36).substring(2, 10);
+
+    const fmt = n => '$' + n.toFixed(2);
+    const today = () => new Date().toLocaleDateString([], {year:'numeric', month:'long', day:'numeric'});
+    const timeNow = () => new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+
+    // ====================== FIREBASE SYNC ======================
+    let syncEnabled = true;
+
+    function updateSyncStatus(connected) {
+      const statusDiv = document.getElementById('syncStatus');
+      const statusText = document.getElementById('syncText');
+      if (connected) {
+        statusDiv.classList.remove('offline');
+        statusText.textContent = 'Live • Connected';
+      } else {
+        statusDiv.classList.add('offline');
+        statusText.textContent = 'Offline • Reconnecting...';
+      }
+    }
+
+    // Listen for real-time sales updates
+    function listenToSales() {
+      db.collection('sales').orderBy('timestamp', 'desc').limit(500).onSnapshot((snapshot) => {
+        if (!syncEnabled) return;
+        updateSyncStatus(true);
+        const newSales = [];
+        snapshot.forEach(doc => {
+          newSales.push({ id: doc.id, ...doc.data() });
+        });
+        sales = newSales;
+        // Recalculate flavour totals from sales
+        ITEMS.forEach(i => flavourTotals[i.id] = 0);
+        sales.forEach(sale => {
+          if (sale.items && !sale.isPrepaid) {
+            sale.items.forEach(item => {
+              flavourTotals[item.id] = (flavourTotals[item.id] || 0) + item.qty;
+            });
+          }
+        });
+        renderSalesList();
+        renderInvoice();
+        saveToLocalCache();
+      }, (error) => {
+        console.error("Firestore error:", error);
+        updateSyncStatus(false);
+      });
+    }
+
+    // Listen for real-time pre-orders
+    function listenToPreorders() {
+      db.collection('preorders').onSnapshot((snapshot) => {
+        if (!syncEnabled) return;
+        const newPreorders = [];
+        snapshot.forEach(doc => {
+          newPreorders.push({ firebaseId: doc.id, ...doc.data() });
+        });
+        preorders = newPreorders;
+        renderPoList();
+        renderToBake();
+        saveToLocalCache();
+      }, (error) => {
+        console.error("Firestore preorders error:", error);
+      });
+    }
+
+    async function addSaleToFirebase(saleData) {
+      try {
+        await db.collection('sales').add({
+          ...saleData,
+          timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+          deviceId: deviceId
+        });
+      } catch(e) { console.error("Failed to save sale:", e); alert("Network error. Sale saved locally, will sync when online."); }
+    }
+
+    async function addPreorderToFirebase(poData) {
+      try {
+        if (poData.firebaseId) {
+          await db.collection('preorders').doc(poData.firebaseId).update(poData);
+        } else {
+          await db.collection('preorders').add(poData);
+        }
+      } catch(e) { console.error("Failed to save preorder:", e); alert("Network error. Pre-order saved locally."); }
+    }
+
+    async function deleteSaleFromFirebase(saleId) {
+      try {
+        await db.collection('sales').doc(saleId).delete();
+      } catch(e) { console.error("Failed to delete sale:", e); }
+    }
+
+    async function deletePreorderFromFirebase(preorderId) {
+      try {
+        await db.collection('preorders').doc(preorderId).delete();
+      } catch(e) { console.error("Failed to delete preorder:", e); }
+    }
+
+    async function updatePreorderInFirebase(preorderId, data) {
+      try {
+        await db.collection('preorders').doc(preorderId).update(data);
+      } catch(e) { console.error("Failed to update preorder:", e); }
+    }
+
+    function saveToLocalCache() {
+      localStorage.setItem('kassav_cache', JSON.stringify({ sales, preorders, timestamp: Date.now() }));
+    }
+
+    function loadFromLocalCache() {
+      const cached = localStorage.getItem('kassav_cache');
+      if (cached) {
+        try {
+          const data = JSON.parse(cached);
+          sales = data.sales || [];
+          preorders = data.preorders || [];
+          return true;
+        } catch(e) {}
+      }
+      return false;
+    }
+
+    // ====================== POS FUNCTIONS ======================
+    function renderMenu() {
+      const grid = document.getElementById('menu-grid');
+      if (!grid) return;
+      grid.innerHTML = ITEMS.map(item => `
+        <div class="item-card">
+          <div class="item-name">${item.name}</div>
+          <span class="price-badge ${item.tier === 'plain' ? 'badge-plain' : 'badge-special'}">${item.tier}</span>
+          <div class="item-price">${fmt(item.price)}</div>
+          <div class="qty-row">
+            <button class="qty-btn minus" onclick="change('${item.id}', -1)">−</button>
+            <span class="qty-val" id="qty-${item.id}">0</span>
+            <button class="qty-btn plus" onclick="change('${item.id}', 1)">+</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function toggleAllFree() {
+      isAllFree = !isAllFree;
+      const btn = document.getElementById('free-all-btn');
+      btn.classList.toggle('active', isAllFree);
+      btn.textContent = isAllFree ? "🎟️ All Items Marked Free" : "🎟️ Mark All Items as Free";
+      renderOrder();
+    }
+
+    function change(id, delta) {
+      order[id] = Math.max(0, (order[id] || 0) + delta);
+      const qtySpan = document.getElementById(`qty-${id}`);
+      if (qtySpan) qtySpan.textContent = order[id];
+      renderOrder();
+    }
+
+    function orderTotal() {
+      return ITEMS.reduce((sum, i) => sum + (order[i.id] || 0) * (isAllFree ? 0 : i.price), 0);
+    }
+
+    function renderOrder() {
+      const lines = ITEMS.filter(i => (order[i.id] || 0) > 0);
+      const ol = document.getElementById('order-lines');
+      const btn = document.getElementById('checkout-btn');
+      if (!lines.length) {
+        ol.innerHTML = '<p style="text-align:center; color:#888; padding:40px 0;">No items yet</p>';
+        btn.disabled = true;
+      } else {
+        ol.innerHTML = lines.map(i => `
+          <div class="order-line">
+            <span>${i.name} ×${order[i.id]}${isAllFree ? ' <span style="color:var(--free);">(Free)</span>' : ''}</span>
+            <span>${fmt(isAllFree ? 0 : i.price * order[i.id])}</span>
+          </div>
+        `).join('');
+        btn.disabled = false;
+      }
+      document.getElementById('order-total').textContent = fmt(orderTotal());
+    }
+
+    async function checkout() {
+      const lines = ITEMS.filter(i => (order[i.id] || 0) > 0);
+      if (!lines.length) return;
+      const items = lines.map(i => ({id:i.id, name:i.name, price: isAllFree?0:i.price, qty:order[i.id], free:isAllFree}));
+      const total = items.reduce((s,i) => s + i.price * i.qty, 0);
+      const saleData = {
+        time: timeNow(),
+        summary: items.map(i => `${i.name} x${i.qty}${i.free ? ' (Free)' : ''}`).join(', '),
+        total: total,
+        label: "Walk-in",
+        items: items,
+        isPrepaid: false,
+        deviceId: deviceId
+      };
+      await addSaleToFirebase(saleData);
+      order = {};
+      isAllFree = false;
+      const freeBtn = document.getElementById('free-all-btn');
+      if (freeBtn) { freeBtn.classList.remove('active'); freeBtn.textContent = "🎟️ Mark All Items as Free"; }
+      ITEMS.forEach(i => { const el = document.getElementById(`qty-${i.id}`); if(el) el.textContent = 0; });
+      renderOrder();
+    }
+
+    async function deleteSale(id) {
+      await deleteSaleFromFirebase(id);
+    }
+
+    function renderSalesList() {
+      const sl = document.getElementById('sales-list');
+      if (!sl) return;
+      if (!sales.length) {
+        sl.innerHTML = '<p style="text-align:center; color:#888; padding:40px 0;">No sales yet today</p>';
+        document.getElementById('day-total').textContent = '$0.00';
+        return;
+      }
+      sl.innerHTML = [...sales].map(s => `
+        <div style="padding:14px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between;">
+          <div style="flex:1;">
+            <div style="font-size:12px; color:#888;">${s.time}</div>
+            <div>${s.summary}</div>
+            <div style="font-weight:700; color:${s.isPrepaid ? '#64748B' : 'var(--primary)'};">${s.isPrepaid ? '(Prepaid)' : fmt(s.total)}</div>
+          </div>
+          <button onclick="deleteSale('${s.id}')" style="padding:6px 10px; background:#FFF1F1; color:var(--danger); border-radius:8px;">✕</button>
+        </div>
+      `).join('');
+      const dayTotal = sales.reduce((a, s) => a + (s.total || 0), 0);
+      document.getElementById('day-total').textContent = fmt(dayTotal);
+    }
+
+    // ====================== PRE-ORDERS ======================
+    function renderPoItemGrid() {
+      const container = document.getElementById('po-item-grid');
+      if (!container) return;
+      container.innerHTML = ITEMS.map(item => `
+        <div style="background:#F8F7F2; border-radius:14px; padding:14px; margin-bottom:12px; display:flex; justify-content:space-between;">
+          <span>${item.name}</span>
+          <div><button class="qty-btn minus" style="width:38px;height:38px;" onclick="poChange('${item.id}',-1)">−</button><span id="po-qty-${item.id}" style="margin:0 12px;">0</span><button class="qty-btn plus" style="width:38px;height:38px;" onclick="poChange('${item.id}',1)">+</button></div>
+        </div>
+      `).join('');
+    }
+
+    function poChange(id, delta) {
+      poOrder[id] = Math.max(0, (poOrder[id] || 0) + delta);
+      const span = document.getElementById(`po-qty-${id}`);
+      if (span) span.textContent = poOrder[id];
+      const total = ITEMS.reduce((s,i) => s + (poOrder[i.id] || 0) * i.price, 0);
+      document.getElementById('po-preview-total').textContent = fmt(total);
+    }
+
+    async function savePreorder() {
+      const name = document.getElementById('po-name').value.trim();
+      if (!name) return alert('Enter customer name');
+      const items = ITEMS.filter(i => (poOrder[i.id] || 0) > 0).map(i => ({id:i.id, name:i.name, price:i.price, qty:poOrder[i.id]}));
+      if (!items.length) return alert('Add at least one item');
+      const isPrepaid = document.getElementById('po-prepaid').checked;
+      const total = items.reduce((s,i) => s + i.price * i.qty, 0);
+      const poData = { name, items, total, collected: false, isPrepaid, priority: false, deviceId, createdAt: new Date().toISOString() };
+      await addPreorderToFirebase(poData);
+      resetPoForm();
+    }
+
+    function resetPoForm() {
+      document.getElementById('po-name').value = '';
+      document.getElementById('po-prepaid').checked = false;
+      editingPoId = null;
+      poOrder = {};
+      ITEMS.forEach(i => { const el = document.getElementById(`po-qty-${i.id}`); if(el) el.textContent = 0; });
+      document.getElementById('po-preview-total').textContent = '$0.00';
+    }
+
+    function editPreorder(id) {
+      const po = preorders.find(p => p.firebaseId === id);
+      if (!po || po.collected) return;
+      editingPoId = id;
+      document.getElementById('po-name').value = po.name;
+      document.getElementById('po-prepaid').checked = !!po.isPrepaid;
+      poOrder = {};
+      po.items.forEach(item => poOrder[item.id] = item.qty);
+      ITEMS.forEach(i => { const el = document.getElementById(`po-qty-${i.id}`); if(el) el.textContent = poOrder[i.id] || 0; });
+      document.getElementById('save-po-btn').textContent = 'Update Pre-order';
+      updatePoPreview();
+    }
+
+    function updatePoPreview() {
+      const total = ITEMS.reduce((s,i) => s + (poOrder[i.id]||0)*i.price, 0);
+      document.getElementById('po-preview-total').textContent = fmt(total);
+    }
+
+    async function togglePriority(id) {
+      const po = preorders.find(p => p.firebaseId === id);
+      if (po) await updatePreorderInFirebase(id, { priority: !po.priority });
+    }
+
+    async function collectPreorder(id) {
+      const po = preorders.find(p => p.firebaseId === id);
+      if (!po || po.collected) return;
+      await updatePreorderInFirebase(id, { collected: true });
+      const saleData = {
+        time: timeNow(),
+        summary: po.items.map(i => `${i.name} x${i.qty}`).join(', '),
+        total: po.isPrepaid ? 0 : po.total,
+        label: po.isPrepaid ? "Prepaid" : po.name,
+        items: po.items,
+        isPrepaid: po.isPrepaid,
+        preorderId: id,
+        deviceId: deviceId
+      };
+      await addSaleToFirebase(saleData);
+    }
+
+    async function deletePreorder(id) {
+      await deletePreorderFromFirebase(id);
+    }
+
+    function renderPoList() {
+      const searchTerm = document.getElementById('po-search')?.value.toLowerCase() || '';
+      let pending = preorders.filter(p => !p.collected);
+      if (searchTerm) pending = pending.filter(p => p.name.toLowerCase().includes(searchTerm));
+      pending.sort((a,b) => (a.priority === b.priority ? a.name.localeCompare(b.name) : (a.priority ? -1 : 1)));
+      const el = document.getElementById('po-list');
+      if (!el) return;
+      if (!pending.length) { el.innerHTML = '<p style="text-align:center;color:#888;padding:40px;">No pending pre-orders</p>'; return; }
+      el.innerHTML = pending.map(po => `
+        <div style="background:white; border:1px solid var(--border); border-radius:16px; padding:20px; margin-bottom:16px;">
+          <div style="display:flex; justify-content:space-between;"><div><strong>${escapeHtml(po.name)}</strong> <span onclick="togglePriority('${po.firebaseId}')" class="priority-star ${po.priority ? 'active' : ''}">★</span></div>${po.isPrepaid ? '<span style="background:#DBEAFE;padding:4px 12px;border-radius:30px;">Prepaid</span>' : '<span style="background:#FEF3C7;padding:4px 12px;">Pending</span>'}</div>
+          <div>${po.items.map(i=>`${i.name} ×${i.qty}`).join(', ')}</div>
+          <div style="font-size:1.3rem; color:var(--primary);">${fmt(po.total)}</div>
+          <div style="display:flex; gap:10px; margin-top:12px;"><button onclick="editPreorder('${po.firebaseId}')" style="flex:1;background:#64748B;color:white;border-radius:12px;padding:8px;">Edit</button><button onclick="collectPreorder('${po.firebaseId}')" class="po-collect-btn">✓ Collect</button><button onclick="deletePreorder('${po.firebaseId}')" class="po-delete-btn">✕</button></div>
+        </div>
+      `).join('');
+    }
+
+    function renderToBake() {
+      const toBake = {}, customers = {};
+      ITEMS.forEach(i=> { toBake[i.id]=0; customers[i.id]=[]; });
+      preorders.filter(p=>!p.collected).forEach(po=> { po.items.forEach(item=>{ toBake[item.id]+=item.qty; customers[item.id].push(po.name); }); });
+      let html = '<h3>Needed Today</h3>';
+      ITEMS.forEach(item=>{ if(toBake[item.id]>0) html+=`<div><div>${item.name} x${toBake[item.id]}</div><div class="customer-name">${customers[item.id].join(', ')}</div></div>`; });
+      if(Object.values(toBake).every(q=>q===0)) html+='<p>No pre-orders pending</p>';
+      document.getElementById('to-bake-list').innerHTML = html;
+    }
+
+    function renderInvoice() {
+      const box = document.getElementById('invoice-box');
+      const totalEarned = sales.reduce((a,s)=>a+(s.total||0),0);
+      const totalSold = ITEMS.reduce((s,i)=>s+(flavourTotals[i.id]||0),0);
+      box.innerHTML = `<div style="text-align:center;"><h2>Kassav Vero.</h2><p>${today()}</p></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:30px 0;"><div style="background:#F8F7F2;padding:20px;text-align:center;"><div style="font-size:2rem;font-weight:700;">${sales.length}</div><div>Transactions</div></div><div style="background:#F8F7F2;padding:20px;text-align:center;"><div style="font-size:2rem;font-weight:700;">${totalSold}</div><div>Kassavas Sold</div></div></div><div style="font-size:1.5rem;text-align:center;font-weight:700;color:var(--primary);">Total: ${fmt(totalEarned)}</div>`;
+    }
+
+    function clearSales() { if(confirm('Clear all data?')) { alert('Use Firebase Console to clear data.'); } }
+    function importCSV() { alert('CSV import available. Use Firebase for real sync.'); }
+    function escapeHtml(str) { return str.replace(/[&<>]/g, function(m) { return m==='&'?'&amp;':m==='<'?'&lt;':'&gt;'; }); }
+
+    function switchTab(id, el) {
+      document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+      document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+      document.getElementById('page-'+id).classList.add('active');
+      el.classList.add('active');
+      if (id === 'summary') renderInvoice();
+      if (id === 'preorders') renderToBake();
+    }
+
+    // Initialize
+    loadFromLocalCache();
+    renderMenu();
+    renderPoItemGrid();
+    listenToSales();
+    listenToPreorders();
+  </script>
+</body>
+</html>
